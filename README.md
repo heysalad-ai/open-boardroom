@@ -1,10 +1,12 @@
 # Open Boardroom by HeySalad
 
-Host a two-seat meeting in one browser tab. One person chairs the meeting and gives a second seat to a model or a human at the same keyboard.
+Bring four agents to one table. Give each a name and a role, ask a question as host, then invite one seat or run a full round. All four seats use the same OpenAI-compatible endpoint with individual instructions and shared meeting history.
 
-[Watch the original HeySalad Tower experiment on X](https://x.com/pcmachona/status/2134027595226468746). This standalone starter gives you a simpler table, browser speech and a seat for your own agent. We built the starter with GPT-6.3 Astra in Codex and tested it with a local Qwen model.
+[Watch the original HeySalad Tower experiment on X](https://x.com/pcmachona/status/2134027595226468746). We built this standalone version with GPT-6.3 Astra in Codex and tested it with Qwen2.5-3B-Instruct-4bit running locally through MLX.
 
-![A chair and a local model planning a community garden in Open Boardroom](Meeting.png)
+![Four seats at one table in Open Boardroom](public/room.webp)
+
+The room is a photorealistic still. The highlighted seat tracks the current speaker. Facial animation and lip sync are part of the original Tower demo only.
 
 ## Start locally
 
@@ -18,13 +20,13 @@ node server.mjs
 
 Open http://127.0.0.1:4187 in a browser. No npm install, account or API key is needed. Stop with Ctrl+C. Set PORT to choose another port.
 
-1. Select **New room**, enter a topic and name both seats.
-2. For a dry run, choose **I’ll type both parts**. Pick the speaker above the text box before each message. The second seat’s messages are marked **Typed**.
-3. Press Enter to send, or Shift+Enter for a new line.
-4. Turn on **Speech** to read new turns aloud using the browser voice. **Interrupt** cancels speech or drops a pending reply. The model server may continue working after cancellation.
-5. **End meeting** closes the floor. **Export** saves a timestamped text transcript. Export before reloading, closing the tab or creating another room. There is no meeting database.
+1. Select **New room** and set the topic, host name, four distinct names and their roles. Use **Edit seats** to change them during a meeting.
+2. In **Manual** mode, pick a name at the table or use the speaker menu. You write every turn. Contributions from the four seats are marked **Typed**.
+3. Press Enter or **Send** to add a message. Shift+Enter adds a line break.
+4. Enable **Speech** to hear new turns. The app cycles through available browser voices and varies pitch by seat. With fewer than four voices, some seats share a voice. **Interrupt** stops speech, discards any pending response and cancels the rest of the round. The endpoint may continue processing the current request.
+5. **End meeting** closes the floor. **Export** saves the current roster, role instructions and timestamped transcript. Export before reloading, closing the tab or creating a new room.
 
-## Give a model a seat
+## Connect the four seats
 
 Start an OpenAI-compatible chat completions server separately. The following macOS or Linux example assumes a running local server with the named model already installed. Substitute your own base URL and exact model ID.
 
@@ -42,13 +44,13 @@ node server.mjs
 
 For authenticated servers, supply AGENT_API_KEY through your server environment or secret manager. Use HTTPS for remote providers. Keep keys out of the browser, agent instructions and source files. Restart Node and refresh after changing settings.
 
-Choose **New room → Connected model**, describe the agent’s role, then create the room. Send an opening question and select **Invite reply**. Each invitation requests one response. The option appears enabled when configuration is present. Only a successful turn confirms connectivity.
+With both settings present the app starts in **Model** mode. Send a question as host. Tap a name on the photo to invite one reply or select **Run round** for four sequential replies from left to right. Each participant sees the earlier turns, including replies from the same round. Only a successful response confirms connectivity. If a request fails, the round stops and previous turns remain available.
 
-The server appends `/chat/completions` and sends a system message with the topic, agent name and instructions, followed by up to 20 recent turns (first 3,000 characters each). Previous second-seat messages count as assistant context, including typed ones if you switch modes. The endpoint must return non-streaming text in choices[0].message.content within 120 seconds. Errors leave the transcript unchanged.
+Each invitation sends the topic, host name, all four names and roles, and up to 20 recent turns (first 3,000 characters each) to the configured base URL plus `/chat/completions`. This includes manual turns if you switch modes. Each request identifies the speaking seat separately. The endpoint must return non-streaming text in `choices[0].message.content` within 120 seconds.
 
 ## Privacy and scope
 
-The app listens on IPv4 loopback only. Keep it local. It has no user authentication, remote guests, tool execution or microphone capture. The selected endpoint receives meeting content when invited. Browser speech may use a network voice, so leave speech off for sensitive meetings. The archive includes the app, original illustration, HeySalad marks and Figtree with its OFL licence. Model weights and inference software are separate.
+The app listens on IPv4 loopback only. Keep it local. It has no user authentication, remote guests, tool execution or microphone capture. The selected endpoint receives meeting content when invited. Browser speech may use a network voice, so leave speech off for sensitive meetings. The archive includes the app, AI-generated room illustration, HeySalad marks and Figtree with its OFL licence. Model weights and inference software are separate.
 
 ## Smoke test
 

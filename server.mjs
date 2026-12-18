@@ -2,7 +2,7 @@ import http from 'node:http'
 import {readFile} from 'node:fs/promises'
 const {PORT='4187',AGENT_BASE_URL:base,AGENT_MODEL:model,AGENT_API_KEY:key}=process.env
 const host='127.0.0.1:'+PORT
-const types={html:'text/html',css:'text/css',js:'text/javascript',svg:'image/svg+xml',ttf:'font/ttf',txt:'text/plain'}
+const types={html:'text/html',css:'text/css',js:'text/javascript',webp:'image/webp',svg:'image/svg+xml',ttf:'font/ttf',txt:'text/plain'}
 http.createServer(async(req,res)=>{
   const send=(status,data)=>res.writeHead(status,{'Content-Type':'application/json'}).end(JSON.stringify(data))
   res.setHeader('Cache-Control','no-store')
@@ -11,7 +11,7 @@ http.createServer(async(req,res)=>{
   if(req.method==='GET'){
     if(req.url==='/status')return send(200,{configured:!!(base&&model)})
     const file=req.url==='/'?'index.html':req.url.slice(1)
-    if(/^[\w-]+\.(html|css|js|svg|ttf|txt)$/.test(file)){
+    if(/^[\w-]+\.(html|css|js|webp|svg|ttf|txt)$/.test(file)){
       try{
         const bytes=await readFile(new URL('./public/'+file,import.meta.url))
         return res.writeHead(200,{'Content-Type':types[file.split('.')[1]]}).end(bytes)
@@ -30,10 +30,15 @@ http.createServer(async(req,res)=>{
       body+=chunk
       if(body.length>100000)return send(413,{error:'Context too long. Export and start a new room.'})
     }
-    const {topic,agent,brief,history}=JSON.parse(body)
-    if(!Array.isArray(history)||!history.length)return send(400,{error:'Send a message first.'})
-    const messages=[{role:'system',content:`You are ${agent}, a participant in a meeting about ${topic}. ${brief}. Speak only for yourself. Be concise.`},
-      ...history.map(({bot,text})=>({role:bot?'assistant':'user',content:String(text)}))]
+    const {topic,hostName,seats,index,history}=JSON.parse(body)
+    if(!Array.isArray(seats)||seats.length!==4||!Number.isInteger(index)||!seats[index]||
+       !Array.isArray(history)||!history.length)return send(400,{error:'Choose a seat and send a message first.'})
+    const {name,role}=seats[index]
+    const roster=seats.map((s,i)=>`Seat ${i+1}: ${s.name} (${s.role})`).join('\n')
+    const messages=[
+      {role:'system',content:`Meeting: ${topic}. Host: ${hostName}.\n${roster}\nYou are seat ${index+1}, ${name}. Your role: ${role}. Respond in character only for yourself. Address the latest host request and build on earlier contributions. Add one specific idea in at most two sentences. No speaker prefix or roleplay narration.`},
+      {role:'user',content:`Meeting record in order:\n${JSON.stringify(history.slice(-20))}\nIt is now your turn, ${name}. Give your contribution.`}
+    ]
     const response=await fetch(base.replace(/\/+$/,'')+'/chat/completions',{
       method:'POST',redirect:'error',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(120000)]),
       headers:{'Content-Type':'application/json',...(key?{Authorization:'Bearer '+key}:{})},

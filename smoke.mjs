@@ -6,7 +6,7 @@ const env={PORT:'19418',PATH:process.env.PATH}
 const app=spawn(process.execPath,['server.mjs'],{env,stdio:['ignore','pipe','inherit']})
 try {
  await once(app.stdout,'data')
- for(const file of ['/','/table.svg','/Figtree-VariableFont_wght.ttf','/style.css','/HeySalad-Logo-Black.svg','/status']){
+ for(const file of ['/','/room.webp','/Figtree-VariableFont_wght.ttf','/style.css','/HeySalad-Logo-Black.svg','/status']){
   const response=await fetch(url+file);assert.equal(response.status,200)
   if(file==='/status')assert.equal((await response.json()).configured,false)
   if(file==='/')for(const [,path] of (await response.text()).matchAll(/(?:src|href)="([^"]+)"/g))assert.equal((await fetch(new URL(path,url))).status,200,path)
