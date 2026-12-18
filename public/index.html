@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Open Boardroom by HeySalad</title><link rel="icon" href="heysalad-icon.svg"><link rel="stylesheet" href="style.css">
+<header><img src="HeySalad-Logo-Black.svg" alt="HeySalad"><b>Open Boardroom</b><button id="create">＋ New room</button></header>
+<main>
+<section class="heading"><div><small id="mode"></small><h1 id="title"></h1></div><button id="edit">Edit seats</button></section>
+<div class="layout">
+<section class="stage">
+<div class="bar"><b id="state"></b><span id="timer">00:00</span></div>
+<div class="scene">
+<img src="table.svg" alt="Two participants around a cherry red table">
+<div class="labels"><b id="left"></b><b id="right"></b></div>
+</div>
+<footer><button id="voice">Speech off</button><button id="stop" disabled>Interrupt</button><button id="end">End meeting</button></footer>
+</section>
+<section class="panel">
+<div class="bar"><strong>Transcript</strong><button id="save" disabled>↓ Export</button></div>
+<div id="log" role="log"></div>
+<div id="notice" role="status"></div>
+<form id="compose">
+<div id="switch"><button type="button" id="human"></button><button type="button" id="guest"></button></div>
+<textarea id="message" rows="3" maxlength="3000" placeholder="Write a message…" aria-label="Message" required></textarea>
+<div class="actions"><button type="button" id="ask">Invite reply</button><button class="primary" id="send">Send ↑</button></div>
+</form>
+</section></div></main>
+<dialog id="setup"><form id="settings">
+<h2 id="formTitle">New room</h2>
+<label>Meeting topic<input id="topic" required maxlength="80" pattern=".*\S.*"></label>
+<label>Your name<input id="person" required maxlength="22" pattern=".*\S.*"></label>
+<label>Agent name<input id="agent" required maxlength="22" pattern=".*\S.*"></label>
+<label>Who speaks for this seat?<select id="kind"><option value="manual">I’ll type both parts</option><option value="model" id="opt">Connected model</option></select></label>
+<p id="help"></p>
+<label id="role">Agent instructions<textarea id="brief" rows="3" maxlength="1200"></textarea></label>
+<p id="warning"></p>
+<div class="actions"><button type="button" id="cancel">Cancel</button><button class="primary" id="apply">Create room</button></div>
+</form></dialog><script src="app.js"></script></html>

@@ -1,0 +1,48 @@
+import http from 'node:http'
+import {readFile} from 'node:fs/promises'
+const {PORT='4187',AGENT_BASE_URL:base,AGENT_MODEL:model,AGENT_API_KEY:key}=process.env
+const host='127.0.0.1:'+PORT
+const types={html:'text/html',css:'text/css',js:'text/javascript',svg:'image/svg+xml',ttf:'font/ttf',txt:'text/plain'}
+http.createServer(async(req,res)=>{
+  const send=(status,data)=>res.writeHead(status,{'Content-Type':'application/json'}).end(JSON.stringify(data))
+  res.setHeader('Cache-Control','no-store')
+  res.setHeader('Content-Security-Policy',"default-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+  if(req.headers.host!==host || (req.headers.origin && req.headers.origin!=='http://'+host))return send(403,{})
+  if(req.method==='GET'){
+    if(req.url==='/status')return send(200,{configured:!!(base&&model)})
+    const file=req.url==='/'?'index.html':req.url.slice(1)
+    if(/^[\w-]+\.(html|css|js|svg|ttf|txt)$/.test(file)){
+      try{
+        const bytes=await readFile(new URL('./public/'+file,import.meta.url))
+        return res.writeHead(200,{'Content-Type':types[file.split('.')[1]]}).end(bytes)
+      }catch{}
+    }
+    return send(404,{})
+  }
+  if(req.method!=='POST'||req.url!=='/turn'||req.headers.origin!=='http://'+host||req.headers['content-type']!=='application/json')return send(403,{})
+  if(!base||!model)return send(503,{error:'Configure the endpoint and model, then restart the server.'})
+  const controller=new AbortController()
+  res.on('close',()=>controller.abort())
+  try{
+    let body=''
+    req.setEncoding('utf8')
+    for await(const chunk of req){
+      body+=chunk
+      if(body.length>100000)return send(413,{error:'Context too long. Export and start a new room.'})
+    }
+    const {topic,agent,brief,history}=JSON.parse(body)
+    if(!Array.isArray(history)||!history.length)return send(400,{error:'Send a message first.'})
+    const messages=[{role:'system',content:`You are ${agent}, a participant in a meeting about ${topic}. ${brief}. Speak only for yourself. Be concise.`},
+      ...history.map(({bot,text})=>({role:bot?'assistant':'user',content:String(text)}))]
+    const response=await fetch(base.replace(/\/+$/,'')+'/chat/completions',{
+      method:'POST',redirect:'error',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(120000)]),
+      headers:{'Content-Type':'application/json',...(key?{Authorization:'Bearer '+key}:{})},
+      body:JSON.stringify({model,messages,stream:false})
+    })
+    if(!response.ok)return send(502,{error:'Endpoint returned HTTP '+response.status+'. Check server settings.'})
+    const result=await response.json()
+    const text=result.choices?.[0]?.message?.content
+    if(typeof text!=='string'||!text.trim())throw Error()
+    send(200,{text:text.trim()})
+  }catch{send(502,{error:'No usable reply. Check the endpoint or try again.'})}
+}).listen(Number(PORT),'127.0.0.1',()=>console.log('Open Boardroom http://'+host))
