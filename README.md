@@ -18,15 +18,32 @@ cd open-boardroom
 node server.mjs
 ```
 
-Open http://127.0.0.1:4187 in a browser. No npm install, account or API key is needed. Stop with Ctrl+C. Set PORT to choose another port.
+Open http://127.0.0.1:4187 in a browser. Manual mode and local models require no npm install or OpenAI account. Stop with Ctrl+C. Set PORT to choose another port.
 
 1. Select **New room** and set the topic, host name, four distinct names and their roles. Use **Edit seats** to change them during a meeting.
 2. In **Manual** mode, pick a name at the table or use the speaker menu. You write every turn. Contributions from the four seats are marked **Typed**.
 3. Press Enter or **Send** to add a message. Shift+Enter adds a line break.
-4. Enable **Speech** to hear new turns. The app cycles through available browser voices and varies pitch by seat. With fewer than four voices, some seats share a voice. **Interrupt** stops speech, discards any pending response and cancels the rest of the round. The endpoint may continue processing the current request.
+4. Enable **Speech** to hear new turns. The app prefers distinct spoken voices for each seat. With fewer than four voices, some seats share a voice. **Interrupt** stops speech, discards any pending response and cancels the rest of the round. The endpoint may continue processing the current request.
 5. **End meeting** closes the floor. **Export** saves the current roster, role instructions and timestamped transcript. Export before reloading, closing the tab or creating a new room.
 
-## Connect the four seats
+## Choose a provider
+
+All four seats use the provider you select. Switching providers can share earlier turns with the new provider. Start a fresh room to keep discussions separate. No automatic paid fallback.
+
+### ChatGPT plan (preview)
+
+Run `npm ci` before starting the server for either OpenAI option. In your browser select **Edit seats → Continue with ChatGPT**. Approve eligible plan use at OpenAI, return here, choose **ChatGPT plan** and a model and save. Account sign-in alone does not enable inference. A completed response confirms access. Live account verification is pending.
+
+This free local app uses [OpenAI’s loopback flow](https://developers.openai.com/siwc/token-sharing-open-source/sign-in). Only host and registration identifiers persist in ~/.open-boardroom/registration.json. Tokens stay in server memory. Disconnect clears your local session, which also ends on server restart or after one day. Manage permissions and credits in [ChatGPT settings](https://chatgpt.com/settings/usage). Only run on a trusted personal computer.
+
+### OpenAI Platform
+
+Set OPENAI_API_KEY and OPENAI_PLATFORM_MODEL through the server environment or a secret manager. Select **Platform API** in Edit seats. API billing is separate. Never enter keys in the transcript.
+
+A round requests up to four replies. With speech on, the next speaker prepares during playback. Interrupt discards pending text, though the request may already count toward usage.
+
+### Local or compatible model
+
 
 Start an OpenAI-compatible chat completions server separately. The following macOS or Linux example assumes a running local server with the named model already installed. Substitute your own base URL and exact model ID.
 
@@ -44,7 +61,7 @@ node server.mjs
 
 For authenticated servers, supply AGENT_API_KEY through your server environment or secret manager. Use HTTPS for remote providers. Keep keys out of the browser, agent instructions and source files. Restart Node and refresh after changing settings.
 
-With both settings present the app starts in **Model** mode. Send a question as host. Tap a name on the photo to invite one reply or select **Run round** for four sequential replies from left to right. Each participant sees the earlier turns, including replies from the same round. Only a successful response confirms connectivity. If a request fails, the round stops and previous turns remain available.
+With both settings present the app starts with the configured endpoint selected. Send a question as host. Tap a name on the photo to invite one reply or select **Run round** for four sequential replies from left to right. Each participant sees the earlier turns, including replies from the same round. Only a successful response confirms connectivity. If a request fails, the round stops and previous turns remain available.
 
 Each invitation sends the topic, host name, all four names and roles, and up to 20 recent turns (first 3,000 characters each) to the configured base URL plus `/chat/completions`. This includes manual turns if you switch modes. Each request identifies the speaking seat separately. The endpoint must return non-streaming text in `choices[0].message.content` within 120 seconds.
 
@@ -55,3 +72,5 @@ The app listens on IPv4 loopback only. Keep it local. It has no user authenticat
 ## Smoke test
 
 Run `node smoke.mjs` to check static assets, no-key mode, file boundaries and origin checks. The test runs on port 19418 and needs no model.
+
+When idle, enabling **Speech** plays a short confirmation. New turns are read aloud. **Replay** reads the last turn once without requesting another model response or changing the transcript.

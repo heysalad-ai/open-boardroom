@@ -7,7 +7,7 @@ let room={topic:'First meeting',hostName:'You',kind:'manual',seats:[
   {name:'Liv',role:'Operations lead, propose next steps'}
 ]}
 let turns=[],started=0,ended=false,voice=false,session,active=-1,reading=false,creating
-const model=()=>room.kind==='model'
+const model=()=>room.kind!=='manual'
 const elapsed=()=>started?Math.floor((Date.now()-started)/1000):0
 function clock(t){
   return [Math.floor(t/60),t%60].map(v=>String(v).padStart(2,'0')).join(':')
@@ -30,10 +30,12 @@ const buttons=room.seats.map((_,i)=>{
 })
 function render(){
   $('title').textContent=room.topic
-  $('mode').textContent=model()?'Model mode · Four agents':'Manual mode · Four seats'
+  $('mode').textContent=({manual:'Manual mode',model:$('opt').textContent,chatgpt:'Using ChatGPT plan',platform:'Platform API · billed separately'})[room.kind]+' · Four seats'
   $('state').textContent=ended?'Meeting ended':session?nameAt(active)+(reading?' speaking':' thinking'):started?'In session':'Ready'
   $('stop').disabled=!session
   $('voice').disabled=!speech||ended
+  $('voice').setAttribute('aria-pressed',String(voice))
+  $('replay').disabled=!speech||!!session||!turns.length||ended
   $('voice').textContent=voice?'Speech on':'Speech off'
   $('compose').hidden=ended
   $('speaker').hidden=model()
@@ -68,37 +70,75 @@ function interrupt(){
 function speak(text,i,signal){
   return new Promise(resolve=>{
     const u=new SpeechSynthesisUtterance(text)
-    const all=speech.getVoices()
-    const english=all.filter(v=>v.lang.startsWith('en'))
-    const voices=english.length?english:all
-    if(voices.length)u.voice=voices[(i<0?4:i)%voices.length]
-    u.pitch=[1,.92,1.12,.82,1.2][i+1]
-    signal.addEventListener('abort',resolve,{once:true})
-    u.onend=resolve
-    u.onerror=()=>{
-      if(!signal.aborted)$('notice').textContent='Speech unavailable.'
+    // Voice order varies by device and can include sound effects.
+    const preferred=['Samantha','Daniel','Karen','Rishi','Moira'][i+1]
+    const english=speech.getVoices().filter(v=>/^en[-_]/i.test(v.lang))
+    const chosen=english.find(v=>v.name.startsWith(preferred))||
+      english.find(v=>v.default)||english.find(v=>/^(Samantha|Daniel|Karen|Microsoft |Google )/.test(v.name))
+    if(chosen)u.voice=chosen
+    u.lang=chosen?.lang||'en-US'
+    let done=false
+    const finish=(failed=false)=>{
+      if(done)return
+      done=true
+      clearTimeout(timer)
+      signal.removeEventListener('abort',abort)
+      if(failed&&!signal.aborted){
+        voice=false
+        $('notice').textContent='Speech could not play. Check your sound output and try Replay.'
+      }
       resolve()
     }
-    speech.speak(u)
+    const abort=()=>finish()
+    const timer=setTimeout(()=>{finish(true);speech.cancel()},6000)
+    signal.addEventListener('abort',abort,{once:true})
+    u.onstart=()=>clearTimeout(timer)
+    u.onend=()=>finish()
+    u.onerror=()=>finish(true)
+    try{
+      if(speech.paused)speech.resume()
+      speech.speak(u)
+    }catch{finish(true)}
   })
 }
+async function playback(text,i){
+  if(session||ended||!speech)return
+  const current=session=new AbortController()
+  $('notice').textContent=''
+  active=i
+  reading=true
+  render()
+  try{await speak(text,i,current.signal)}
+  finally{if(session===current)interrupt()}
+}
+$('replay').onclick=()=>{
+  const last=turns.at(-1)
+  if(last)playback(last.text,last.seat-1)
+}
+async function requestTurn(index,signal){
+  const history=turns.slice(-20).map(({speaker,seat,text})=>({speaker,seat,text:text.slice(0,3000)}))
+  try{
+    const response=await fetch('/turn',{method:'POST',headers:{'Content-Type':'application/json'},
+      signal,body:JSON.stringify({...room,index,history})})
+    return {response,data:await response.json()}
+  }catch{return {response:{ok:false},data:{error:'Could not reach the local server.'}}}
+}
 async function run(order,typed){
+  let pending
   if(session||ended)return
   const current=session=new AbortController()
   const signal=current.signal
   $('notice').textContent=''
   try{
-    for(const i of order){
+    for(const [position,i] of order.entries()){
       if(signal.aborted)return
       active=i
       reading=false
       render()
       let text=typed
       if(!typed){
-        const history=turns.slice(-20).map(({speaker,seat,text})=>({speaker,seat,text:text.slice(0,3000)}))
-        const response=await fetch('/turn',{method:'POST',headers:{'Content-Type':'application/json'},
-          signal,body:JSON.stringify({...room,index:i,history})})
-        const data=await response.json()
+        const {response,data}=await (pending??requestTurn(i,signal))
+        pending=null
         if(signal.aborted)return
         if(!response.ok){$('notice').textContent=nameAt(i)+' · '+data.error;return}
         text=data.text
@@ -117,6 +157,9 @@ async function run(order,typed){
       if(voice){
         reading=true
         render()
+        // At most one unseen turn. Interrupt aborts it and prevents transcript insertion.
+        const next=order[position+1]
+        if(!typed&&next!==undefined)pending=requestTurn(next,signal)
         await speak(text,i,signal)
       }
     }
@@ -142,6 +185,7 @@ $('stop').onclick=interrupt
 $('voice').onclick=()=>{
   voice=!voice
   if(!voice&&reading)interrupt()
+  if(voice&&!session)playback('Speech is on.',-1)
   render()
 }
 $('end').onclick=()=>{ended=true;interrupt()}
@@ -155,13 +199,17 @@ $('save').onclick=()=>{
   setTimeout(()=>URL.revokeObjectURL(link.href),5000)
 }
 $('kind').onchange=()=>{
-  $('help').textContent=$('kind').value==='model'?'Invitations share the topic, roster, roles and last 20 turns with the configured endpoint.':$('opt').disabled?'For model replies, set AGENT_BASE_URL and AGENT_MODEL on the server.':'You type for the host and all four seats.'
+  const kind=$('kind').value
+  $('picker').hidden=kind!=='chatgpt'
+  $('apply').disabled=$('kind').selectedOptions[0]?.disabled||kind==='chatgpt'&&!$('catalog').value
+  $('help').textContent=kind!=='manual'?'Invitations share the topic, roster, roles and last 20 turns with the configured endpoint.':$('opt').disabled?'For model replies, set AGENT_BASE_URL and AGENT_MODEL on the server.':'You type for the host and all four seats.'
 }
 function openSettings(fresh){
   creating=fresh
   $('topic').value=fresh?'':room.topic
   $('person').value=room.hostName
   $('kind').value=room.kind
+  if(room.planModel)$('catalog').value=room.planModel
   room.seats.forEach(({name,role},i)=>{
     $('name'+i).value=name
     $('role'+i).value=role
@@ -191,16 +239,50 @@ $('settings').onsubmit=e=>{
     $('timer').textContent='00:00'
     $('message').value=''
   }
-  room={topic:$('topic').value.trim(),hostName,kind:$('kind').value,seats}
+  room={planModel:$('catalog').value,topic:$('topic').value.trim(),hostName,kind:$('kind').value,seats}
   $('notice').textContent=''
   $('setup').close()
   refreshRoom()
 }
-fetch('/status').then(r=>r.json()).then(data=>{
+async function providers(initial=false){
+  const data=await fetch('/status').then(r=>r.json())
+  const list=data.models||[]
   $('opt').disabled=!data.configured
-  if(data.configured&&!started&&!$('setup').open){
-    room.kind='model'
-    render()
+  $('opt').textContent=data.endpoint||'Configured endpoint'
+  $('api').disabled=!data.platform
+  $('api').textContent=data.platform?'Platform API · '+data.platform+' · billed separately':'Platform API · not configured'
+  $('plan').disabled=!list.length
+  $('login').hidden=!!list.length||!data.installed
+  $('logout').hidden=!list.length
+  $('account').textContent=!data.installed?'Run npm ci and restart to enable OpenAI sign-in.':list.length?'ChatGPT connected. Select ChatGPT plan to use it.':'Eligible requests use your ChatGPT plan or credits.'
+  const previous=$('catalog').value
+  $('catalog').replaceChildren(...list.map(m=>new Option(m.name,m.slug)))
+  if(list.some(m=>m.slug===previous))$('catalog').value=previous
+  if(initial&&data.configured&&!started&&!$('setup').open)room.kind='model'
+  if($('setup').open)$('kind').onchange()
+  if(list.length&&!localStorage.getItem('welcomeShown')){
+    localStorage.setItem('welcomeShown','1')
+    $('welcome').showModal()
   }
-}).catch(()=>{})
+  render()
+  return list.length
+}
+$('logout').onclick=async()=>{
+  await fetch('/auth/disconnect',{method:'POST'})
+  if(room.kind==='chatgpt'){room.kind='manual';refreshRoom()}
+  $('kind').value=room.kind
+  await providers()
+}
+let poll
+$('signin').onsubmit=()=>{
+  clearInterval(poll)
+  const deadline=Date.now()+600000
+  $('account').textContent='Finish sign-in in the other tab, then select ChatGPT plan here.'
+  poll=setInterval(async()=>{
+    try{
+      if(Date.now()>deadline||await providers())clearInterval(poll)
+    }catch{clearInterval(poll)}
+  },3000)
+}
+providers(true).catch(()=>{$('notice').textContent='Could not load provider settings.'})
 refreshRoom()

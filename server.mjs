@@ -1,3 +1,7 @@
+import {begin,finish,disconnect,connection,generate,responses} from './plan.mjs'
+const platform=process.env.OPENAI_PLATFORM_MODEL&&process.env.OPENAI_API_KEY
+let installed=false
+try{import.meta.resolve('openai');import.meta.resolve('jose');installed=true}catch{}
 import http from 'node:http'
 import {readFile} from 'node:fs/promises'
 const {PORT='4187',AGENT_BASE_URL:base,AGENT_MODEL:model,AGENT_API_KEY:key}=process.env
@@ -8,8 +12,16 @@ http.createServer(async(req,res)=>{
   res.setHeader('Cache-Control','no-store')
   res.setHeader('Content-Security-Policy',"default-src 'self'; frame-ancestors 'none'; base-uri 'none'")
   if(req.headers.host!==host || (req.headers.origin && req.headers.origin!=='http://'+host))return send(403,{})
+  res.setHeader('Referrer-Policy','no-referrer')
+  if(req.method==='GET'&&req.url.startsWith('/auth/callback?'))return finish(req,res)
+  if(req.method==='POST'&&req.headers.origin==='http://'+host){
+    if(req.url==='/auth/start'&&installed){
+      try{return begin(req,res)}catch{return send(500,{error:'Unable to start local sign-in.'})}
+    }
+    if(req.url==='/auth/disconnect'){disconnect(req,res);return send(200,{})}
+  }
   if(req.method==='GET'){
-    if(req.url==='/status')return send(200,{configured:!!(base&&model)})
+    if(req.url==='/status')return send(200,{configured:!!(base&&model),endpoint:base&&/^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(base)?'Local model':'Configured endpoint',installed,platform:installed&&platform?process.env.OPENAI_PLATFORM_MODEL:null,models:connection(req)?.models||[]})
     const file=req.url==='/'?'index.html':req.url.slice(1)
     if(/^[\w-]+\.(html|css|js|webp|svg|ttf|txt)$/.test(file)){
       try{
@@ -20,7 +32,7 @@ http.createServer(async(req,res)=>{
     return send(404,{})
   }
   if(req.method!=='POST'||req.url!=='/turn'||req.headers.origin!=='http://'+host||req.headers['content-type']!=='application/json')return send(403,{})
-  if(!base||!model)return send(503,{error:'Configure the endpoint and model, then restart the server.'})
+  if((!base||!model)&&!platform&&!connection(req)?.access)return send(503,{error:'Configure the endpoint and model, then restart the server.'})
   const controller=new AbortController()
   res.on('close',()=>controller.abort())
   try{
@@ -30,15 +42,25 @@ http.createServer(async(req,res)=>{
       body+=chunk
       if(body.length>100000)return send(413,{error:'Context too long. Export and start a new room.'})
     }
-    const {topic,hostName,seats,index,history}=JSON.parse(body)
+    const {topic,hostName,seats,index,history,kind='model',planModel}=JSON.parse(body)
     if(!Array.isArray(seats)||seats.length!==4||!Number.isInteger(index)||!seats[index]||
        !Array.isArray(history)||!history.length)return send(400,{error:'Choose a seat and send a message first.'})
     const {name,role}=seats[index]
     const roster=seats.map((s,i)=>`Seat ${i+1}: ${s.name} (${s.role})`).join('\n')
     const messages=[
-      {role:'system',content:`Meeting: ${topic}. Host: ${hostName}.\n${roster}\nYou are seat ${index+1}, ${name}. Your role: ${role}. Respond in character only for yourself. Address the latest host request and build on earlier contributions. Add one specific idea in at most two sentences. No speaker prefix or roleplay narration.`},
+      {role:'system',content:`Meeting: ${topic}. Host: ${hostName}.\n${roster}\nYou are seat ${index+1}, ${name}. Your role: ${role}. Respond in character only for yourself. Address the latest host request and build on earlier contributions. Sound like a colleague talking out loud. React to a specific point just made, or open with a proposal. Add a new detail, objection or question. Never invent earlier remarks. Use one short sentence. Avoid repeating previous openings, benefits and conclusions. If a colleague has proposed something, challenge one assumption or explain precisely how to test it. No speaker prefix or roleplay narration.`},
       {role:'user',content:`Meeting record in order:\n${JSON.stringify(history.slice(-20))}\nIt is now your turn, ${name}. Give your contribution.`}
     ]
+    if(kind==='chatgpt'||kind==='platform'){
+      if(!installed||kind==='platform'&&!platform)return send(503,{error:'Provider unavailable.'})
+      const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(120000)])
+      try{
+        const text=kind==='chatgpt'?await generate(connection(req),planModel,messages,signal)
+          :await responses(platform,process.env.OPENAI_PLATFORM_MODEL,messages,signal)
+        return send(200,{text})
+      }catch{return send(502,{error:'OpenAI request failed. Check your selected account, model and allowance.'})}
+    }
+    if(kind!=='model'||!base||!model)return send(503,{error:'Endpoint unavailable.'})
     const response=await fetch(base.replace(/\/+$/,'')+'/chat/completions',{
       method:'POST',redirect:'error',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(120000)]),
       headers:{'Content-Type':'application/json',...(key?{Authorization:'Bearer '+key}:{})},

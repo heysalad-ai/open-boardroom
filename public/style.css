@@ -71,3 +71,10 @@ footer{gap:5px}
 .status>*,#labels button{font-size:12px;padding:6px 9px}
 dialog{padding:16px}
 }
+
+footer{flex-wrap:wrap}
+#connect{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px}
+#connect p{flex:1;min-width:140px;margin:0}
+#login{background:#191516;color:white}
+#connect a{color:#88272b}
+#settings select,.pair>*{min-width:0;max-width:100%}

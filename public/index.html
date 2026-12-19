@@ -11,7 +11,7 @@
 <div class="status"><b id="state" aria-live="polite"></b><span id="timer">00:00</span></div>
 <div id="labels"></div>
 </div>
-<footer><button id="voice">Speech off</button><button id="stop" disabled>Interrupt</button><button id="end">End meeting</button></footer>
+<footer><button id="voice">Speech off</button><button id="replay" disabled title="Play the last turn">Replay</button><button id="stop" disabled>Interrupt</button><button id="end">End meeting</button></footer>
 </section>
 <section class="panel">
 <div class="bar"><strong>Transcript</strong><button id="save" disabled>↓ Export</button></div>
@@ -23,11 +23,20 @@
 <div class="actions"><button type="button" id="round">Run round</button><button class="primary" id="send">Send ↑</button></div>
 </form>
 </section></div></main>
+<form id="signin" action="/auth/start" target="_blank" rel="noopener" method="post"></form>
+<dialog id="welcome"><p>Eligible requests use your ChatGPT plan or credits when you select ChatGPT. Manage usage in ChatGPT settings.</p><form method="dialog"><button>Got it</button></form></dialog>
 <dialog id="setup"><form id="settings">
 <h2 id="formTitle">New room</h2>
 <label>Meeting topic<input id="topic" required maxlength="80" pattern=".*\S.*"></label>
 <div class="pair"><label>Host name<input id="person" required maxlength="22" pattern=".*\S.*"></label>
-<label>Meeting mode<select id="kind"><option value="manual">Manual</option><option value="model" id="opt" disabled>Model</option></select></label></div>
+<label>Meeting mode<select id="kind"><option value="manual">Manual</option><option value="model" id="opt" disabled>Configured endpoint</option><option value="chatgpt" id="plan" disabled>ChatGPT plan</option><option value="platform" id="api" disabled>Platform API</option></select></label></div>
+<div id="connect">
+<button type="submit" form="signin" id="login">Continue with ChatGPT</button>
+<button type="button" id="logout" hidden>Disconnect ChatGPT</button>
+<p id="account">Eligible requests use your ChatGPT plan or credits.</p>
+<a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">Manage usage</a>
+</div>
+<label id="picker" hidden>ChatGPT model<select id="catalog"></select></label>
 <p id="help"></p>
 <div id="fields"></div>
 <p id="warning"></p>
