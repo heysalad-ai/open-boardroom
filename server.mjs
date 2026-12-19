@@ -1,3 +1,4 @@
+import {motion} from './motion.mjs'
 import {begin,finish,disconnect,connection,generate,responses} from './plan.mjs'
 const platform=process.env.OPENAI_PLATFORM_MODEL&&process.env.OPENAI_API_KEY
 let installed=false
@@ -6,26 +7,37 @@ import http from 'node:http'
 import {readFile} from 'node:fs/promises'
 const {PORT='4187',AGENT_BASE_URL:base,AGENT_MODEL:model,AGENT_API_KEY:key}=process.env
 const host='127.0.0.1:'+PORT
-const types={html:'text/html',css:'text/css',js:'text/javascript',webp:'image/webp',svg:'image/svg+xml',ttf:'font/ttf',txt:'text/plain'}
+const types={mp4:'video/mp4',html:'text/html',css:'text/css',js:'text/javascript',webp:'image/webp',svg:'image/svg+xml',ttf:'font/ttf',txt:'text/plain'}
 http.createServer(async(req,res)=>{
   const send=(status,data)=>res.writeHead(status,{'Content-Type':'application/json'}).end(JSON.stringify(data))
   res.setHeader('Cache-Control','no-store')
-  res.setHeader('Content-Security-Policy',"default-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+  res.setHeader('Content-Security-Policy',"default-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'")
   if(req.headers.host!==host || (req.headers.origin && req.headers.origin!=='http://'+host))return send(403,{})
   res.setHeader('Referrer-Policy','no-referrer')
   if(req.method==='GET'&&req.url.startsWith('/auth/callback?'))return finish(req,res)
   if(req.method==='POST'&&req.headers.origin==='http://'+host){
+    if(req.url==='/motion'&&req.headers['content-type']==='application/json')return motion(req,res,send)
     if(req.url==='/auth/start'&&installed){
       try{return begin(req,res)}catch{return send(500,{error:'Unable to start local sign-in.'})}
     }
     if(req.url==='/auth/disconnect'){disconnect(req,res);return send(200,{})}
   }
   if(req.method==='GET'){
-    if(req.url==='/status')return send(200,{configured:!!(base&&model),endpoint:base&&/^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(base)?'Local model':'Configured endpoint',installed,platform:installed&&platform?process.env.OPENAI_PLATFORM_MODEL:null,models:connection(req)?.models||[]})
+    if(req.url==='/status')return send(200,{motion:!!process.env.BOARDROOM_RENDERER,configured:!!(base&&model),endpoint:base&&/^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(base)?'Local model':'Configured endpoint',installed,platform:installed&&platform?process.env.OPENAI_PLATFORM_MODEL:null,models:connection(req)?.models||[]})
     const file=req.url==='/'?'index.html':req.url.slice(1)
-    if(/^[\w-]+\.(html|css|js|webp|svg|ttf|txt)$/.test(file)){
+    if(/^[\w-]+\.(mp4|html|css|js|webp|svg|ttf|txt)$/.test(file)){
       try{
         const bytes=await readFile(new URL('./public/'+file,import.meta.url))
+        if(file.endsWith('.mp4')){
+          res.setHeader('Accept-Ranges','bytes')
+          const range=req.headers.range?.match(/^bytes=(\d+)-(\d*)$/)
+          if(range){
+            const start=Number(range[1]),end=Math.min(bytes.length-1,Number(range[2]||bytes.length-1))
+            if(start>end)return res.writeHead(416,{'Content-Range':'bytes */'+bytes.length}).end()
+            return res.writeHead(206,{'Content-Type':'video/mp4','Content-Range':'bytes '+start+'-'+end+'/'+bytes.length,'Content-Length':end-start+1}).end(bytes.subarray(start,end+1))
+          }
+          res.setHeader('Content-Length',bytes.length)
+        }
         return res.writeHead(200,{'Content-Type':types[file.split('.')[1]]}).end(bytes)
       }catch{}
     }

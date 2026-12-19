@@ -6,7 +6,15 @@ Bring four agents to one table. Give each a name and a role, ask a question as h
 
 ![Four seats at one table in Open Boardroom](public/room.webp)
 
-The room is a photorealistic still. The highlighted seat tracks the current speaker. Facial animation and lip sync are part of the original Tower demo only.
+Choose **Play demo** to hear four real, recorded Qwen replies about food waste. Each speaker has a separate lip-synced video. The other three listen with subtle looping head and eye movement. The table, hands and bodies remain still. The demo is separate from your transcript. **Interrupt** stops it. **Motion** controls the animated faces.
+
+### Live animation
+
+The standalone download includes the listening clips and recorded conversation. For new responses, the default is browser speech. To enable video for new turns, configure a trusted renderer on the server machine and enable both speech and motion. This repository does not include the private HeySalad GPU service or credentials.
+
+Set BOARDROOM_RENDERER to the absolute path of an executable. It receives a zero-based seat number as its sole argument and the utterance on standard input. Return a fast-start H.264/AAC MP4 on standard output with the portrait and speech on the same clock. Use a square crop of public/room.webp at x = seat × 384, y = 70, width and height = 384. Preserve camera framing. The server allows two parallel renders, 550 characters per turn, 24 MB per clip and 90 seconds. Failures fall back to browser speech. Replay retains the last playable clip in memory.
+
+A remote renderer may receive speech or text and portrait data and incur charges, even if the language model runs locally. Use only with data you are authorized to share. Turn motion off before starting a round to bypass the renderer.
 
 ## Start locally
 

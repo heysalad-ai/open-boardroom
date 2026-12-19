@@ -1,3 +1,4 @@
+const demoLines=["A fridge full of food doesn't necessarily mean we're wasting it. We need to encourage better portion control and meal planning.", "Maybe we could use a smart fridge that tracks what we buy and automatically adjusts portion sizes based on our consumption. But it's expensive.", "We could encourage using smaller plates and portioning food into individual servings at home. That way, we eat what we've prepared and don't end up throwing leftovers.", "We could run a test tomorrow where we use smaller plates and pre-portion meals at home to see how much food we actually eat compared to what we start with."]
 const $=id=>document.getElementById(id)
 const speech=window.speechSynthesis
 let room={topic:'First meeting',hostName:'You',kind:'manual',seats:[
@@ -28,12 +29,117 @@ const buttons=room.seats.map((_,i)=>{
   $('fields').append(pair)
   return button
 })
+let moving=!matchMedia('(prefers-reduced-motion: reduce)').matches,canRender=false,screening=false,preparing=false
+function camera(){
+  const v=document.createElement('video')
+  v.playsInline=true
+  v.setAttribute('aria-hidden','true')
+  $('cast').append(v)
+  return v
+}
+const listeners=room.seats.map((_,i)=>{
+  const v=camera()
+  v.loop=true
+  v.defaultMuted=v.muted=true
+  v.src='listen'+i+'.mp4'
+  return v
+})
+const player=camera()
+player.className='talking'
+const caption=document.createElement('div')
+caption.id='caption'
+caption.hidden=true
+$('cast').append(caption)
+function motionSettings(){
+  $('movement').textContent=moving?'Motion on':'Motion off'
+  $('cameraInfo').textContent=canRender?'Speech + motion sends agent turns to the configured video renderer.':'Play demo for lip sync. Live turns use browser speech.'
+  for(const v of listeners){
+    if(moving)v.play().catch(()=>{})
+    else v.pause()
+  }
+  player.hidden=!moving
+}
+$('movement').onclick=()=>{moving=!moving;motionSettings()}
+motionSettings()
+let lastVideo
+async function videoFor(text,index,signal){
+  if(lastVideo?.index===index&&lastVideo.text===text)return lastVideo.blob
+  if(!moving||!canRender||index<0||!voice)return null
+  try{
+    const r=await fetch('/motion',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({index,text}),signal})
+    if(r.ok)return await r.blob()
+  }catch{}
+  return null
+}
+async function showClip(src,i,text,signal){
+  if(signal.aborted)return
+  player.className='talking seat'+i
+  player.src=src
+  const line=document.createElement('span')
+  line.textContent=text
+  caption.replaceChildren(line)
+  try{
+    await new Promise((resolve,reject)=>{
+      player.onended=resolve
+      player.onerror=reject
+      player.onplaying=()=>{
+        player.classList.add('visible')
+        caption.hidden=false
+      }
+      signal.addEventListener('abort',resolve,{once:true})
+      player.play().catch(reject)
+    })
+  }finally{
+    player.pause()
+    player.onended=player.onerror=player.onplaying=null
+    player.classList.remove('visible')
+    caption.hidden=true
+    player.removeAttribute('src')
+    player.load()
+  }
+}
+async function deliver(text,i,signal,clip){
+  if(clip){
+    preparing=true
+    render()
+    const blob=await clip
+    if(signal.aborted)return
+    preparing=false
+    render()
+    if(blob){
+      lastVideo={index:i,text,blob}
+      const url=URL.createObjectURL(blob)
+      try{return await showClip(url,i,text,signal)}
+      catch{}finally{URL.revokeObjectURL(url)}
+    }
+    $('notice').textContent='Video unavailable. Using browser speech.'
+  }
+  if(!signal.aborted)await speak(text,i,signal)
+}
+$('demo').onclick=async()=>{
+  if(session)return
+  const current=session=new AbortController()
+  screening=true
+  $('notice').textContent=''
+  try{
+    for(const [i,text] of demoLines.entries()){
+      if(current.signal.aborted)break
+      active=i
+      render()
+      await showClip('demo'+i+'.mp4',i,text,current.signal)
+    }
+  }catch{$('notice').textContent='Could not play the demo. Check media permissions.'}
+  finally{if(session===current)interrupt()}
+}
+
 function render(){
+  $("demo").disabled=!!session
+  $("create").disabled=!!session
   $('title').textContent=room.topic
   $('mode').textContent=({manual:'Manual mode',model:$('opt').textContent,chatgpt:'Using ChatGPT plan',platform:'Platform API · billed separately'})[room.kind]+' · Four seats'
-  $('state').textContent=ended?'Meeting ended':session?nameAt(active)+(reading?' speaking':' thinking'):started?'In session':'Ready'
+  $('state').textContent=screening?'Recorded demo · '+['Ari','Mia','Dev','Liv'][active]:preparing?'Rendering '+nameAt(active):ended?'Meeting ended':session?nameAt(active)+(reading?' speaking':' thinking'):started?'In session':'Ready'
   $('stop').disabled=!session
-  $('voice').disabled=!speech||ended
+  $('voice').disabled=screening||!speech||ended
   $('voice').setAttribute('aria-pressed',String(voice))
   $('replay').disabled=!speech||!!session||!turns.length||ended
   $('voice').textContent=voice?'Speech on':'Speech off'
@@ -43,11 +149,11 @@ function render(){
   $('round').disabled=!!session||!turns.length
   $('send').disabled=!!session
   $('edit').disabled=ended||!!session
-  $('end').disabled=ended
+  $('end').disabled=ended||screening
   $('save').disabled=!turns.length
   buttons.forEach((button,i)=>{
     const {name,role}=room.seats[i]
-    button.textContent=name
+    button.textContent=screening?['Ari','Mia','Dev','Liv'][i]:name
     button.title=(model()?'Invite ':'Type as ')+name+' · '+role
     button.setAttribute('aria-label',button.title)
     button.disabled=ended||!!session||(model()&&!turns.length)
@@ -61,7 +167,8 @@ function refreshRoom(){
 }
 function interrupt(){
   session?.abort()
-  if(reading)speech.cancel()
+  if(reading&&speech)speech.cancel()
+  preparing=screening=false
   session=null
   reading=false
   active=-1
@@ -108,7 +215,7 @@ async function playback(text,i){
   active=i
   reading=true
   render()
-  try{await speak(text,i,current.signal)}
+  try{await deliver(text,i,current.signal,canRender&&moving&&i>=0&&(voice||lastVideo?.text===text)?videoFor(text,i,current.signal):null)}
   finally{if(session===current)interrupt()}
 }
 $('replay').onclick=()=>{
@@ -124,7 +231,7 @@ async function requestTurn(index,signal){
   }catch{return {response:{ok:false},data:{error:'Could not reach the local server.'}}}
 }
 async function run(order,typed){
-  let pending
+  let pending,queuedClip
   if(session||ended)return
   const current=session=new AbortController()
   const signal=current.signal
@@ -159,8 +266,14 @@ async function run(order,typed){
         render()
         // At most one unseen turn. Interrupt aborts it and prevents transcript insertion.
         const next=order[position+1]
-        if(!typed&&next!==undefined)pending=requestTurn(next,signal)
-        await speak(text,i,signal)
+        const live=canRender&&moving&&i>=0
+        const clip=queuedClip??(live?videoFor(text,i,signal):null)
+        queuedClip=null
+        if(!typed&&next!==undefined){
+          pending=requestTurn(next,signal)
+          if(live)queuedClip=pending.then(({response,data})=>response.ok&&!signal.aborted?videoFor(data.text,next,signal):null)
+        }
+        await deliver(text,i,signal,clip)
       }
     }
   }catch{
@@ -233,6 +346,7 @@ $('settings').onsubmit=e=>{
   }
   interrupt()
   if(creating){
+    lastVideo=null
     turns=[]
     started=0
     ended=false
@@ -246,6 +360,8 @@ $('settings').onsubmit=e=>{
 }
 async function providers(initial=false){
   const data=await fetch('/status').then(r=>r.json())
+  canRender=!!data.motion
+  motionSettings()
   const list=data.models||[]
   $('opt').disabled=!data.configured
   $('opt').textContent=data.endpoint||'Configured endpoint'

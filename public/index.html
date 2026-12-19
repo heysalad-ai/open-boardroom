@@ -8,10 +8,11 @@
 <section class="stage">
 <div class="scene">
 <img src="room.webp" alt="Four participants seated at one boardroom table" width="1500" height="1000">
-<div class="status"><b id="state" aria-live="polite"></b><span id="timer">00:00</span></div>
+<div id="cast"></div><div class="status"><b id="state" aria-live="polite"></b><span id="timer">00:00</span></div>
 <div id="labels"></div>
 </div>
-<footer><button id="voice">Speech off</button><button id="replay" disabled title="Play the last turn">Replay</button><button id="stop" disabled>Interrupt</button><button id="end">End meeting</button></footer>
+<footer><button id="demo">Play demo</button><button id="voice">Speech off</button><button id="replay" disabled title="Play the last turn">Replay</button><button id="stop" disabled>Interrupt</button><button id="end">End meeting</button></footer>
+<div id="motionInfo"><button id="movement">Motion on</button><span id="cameraInfo">Listening animation</span></div>
 </section>
 <section class="panel">
 <div class="bar"><strong>Transcript</strong><button id="save" disabled>↓ Export</button></div>

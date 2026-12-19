@@ -78,3 +78,19 @@ footer{flex-wrap:wrap}
 #login{background:#191516;color:white}
 #connect a{color:#88272b}
 #settings select,.pair>*{min-width:0;max-width:100%}
+#cast video{position:absolute;top:6.83594%;width:25%;height:37.5%;pointer-events:none;object-fit:cover;mask-image:radial-gradient(ellipse 51% 51% at 50% 50%,black 75%,transparent 100%)}
+#cast video:nth-child(1){left:0}
+#cast video:nth-child(2){left:25%}
+#cast video:nth-child(3){left:50%}
+#cast video:nth-child(4){left:75%}
+#cast .talking{left:0;opacity:0;transition:opacity .12s}
+#cast .talking.visible{opacity:1}
+#cast .seat1{left:25%}
+#cast .seat2{left:50%}
+#cast .seat3{left:75%}
+#motionInfo{display:flex;align-items:center;gap:10px;font-size:13px;color:#625556;padding:0 18px 14px}
+#movement{padding:5px 9px;font-size:12px}
+#demo{background:#30191c;color:white}
+#caption{position:absolute;bottom:17%;width:94%;left:3%;text-align:center;pointer-events:none}
+#caption span{background:#170e10e8;color:white;font-weight:600;font-size:clamp(12px,1.15vw,17px);padding:4px 7px;line-height:1.65;box-decoration-break:clone;-webkit-box-decoration-break:clone;border-radius:5px}
+@media(max-width:600px){#caption{position:static;width:auto;text-align:left;padding:6px 10px}#caption span{background:none;padding:0}}
