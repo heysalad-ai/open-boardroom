@@ -94,3 +94,8 @@ footer{flex-wrap:wrap}
 #caption{position:absolute;bottom:17%;width:94%;left:3%;text-align:center;pointer-events:none}
 #caption span{background:#170e10e8;color:white;font-weight:600;font-size:clamp(12px,1.15vw,17px);padding:4px 7px;line-height:1.65;box-decoration-break:clone;-webkit-box-decoration-break:clone;border-radius:5px}
 @media(max-width:600px){#caption{position:static;width:auto;text-align:left;padding:6px 10px}#caption span{background:none;padding:0}}
+
+#timing{margin-left:auto;white-space:nowrap;font-variant-numeric:tabular-nums}
+#motionInfo{flex-wrap:wrap}
+#cast canvas{position:absolute;inset:0;width:100%;height:auto;pointer-events:none}
+#cast.wide video{opacity:0}

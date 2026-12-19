@@ -23,7 +23,7 @@ http.createServer(async(req,res)=>{
     if(req.url==='/auth/disconnect'){disconnect(req,res);return send(200,{})}
   }
   if(req.method==='GET'){
-    if(req.url==='/status')return send(200,{motion:!!process.env.BOARDROOM_RENDERER,configured:!!(base&&model),endpoint:base&&/^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(base)?'Local model':'Configured endpoint',installed,platform:installed&&platform?process.env.OPENAI_PLATFORM_MODEL:null,models:connection(req)?.models||[]})
+    if(req.url==='/status')return send(200,{stream:!!process.env.BOARDROOM_STREAM,motion:!!process.env.BOARDROOM_RENDERER,configured:!!(base&&model),endpoint:base&&/^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(base)?'Local model':'Configured endpoint',installed,platform:installed&&platform?process.env.OPENAI_PLATFORM_MODEL:null,models:connection(req)?.models||[]})
     const file=req.url==='/'?'index.html':req.url.slice(1)
     if(/^[\w-]+\.(mp4|html|css|js|webp|svg|ttf|txt)$/.test(file)){
       try{
@@ -54,7 +54,7 @@ http.createServer(async(req,res)=>{
       body+=chunk
       if(body.length>100000)return send(413,{error:'Context too long. Export and start a new room.'})
     }
-    const {topic,hostName,seats,index,history,kind='model',planModel}=JSON.parse(body)
+    const {topic,hostName,seats,index,history,kind='model',planModel,spoken}=JSON.parse(body)
     if(!Array.isArray(seats)||seats.length!==4||!Number.isInteger(index)||!seats[index]||
        !Array.isArray(history)||!history.length)return send(400,{error:'Choose a seat and send a message first.'})
     const {name,role}=seats[index]
@@ -73,10 +73,19 @@ http.createServer(async(req,res)=>{
       }catch{return send(502,{error:'OpenAI request failed. Check your selected account, model and allowance.'})}
     }
     if(kind!=='model'||!base||!model)return send(503,{error:'Endpoint unavailable.'})
+    // Keep the shared prefix stable for local engines with prompt caching.
+    // Put the current speaker's instruction last so a small model can follow it.
+    let stop
+    if(spoken===true&&/^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(base)){
+      messages[0].content=`Live meeting: ${topic}. Host: ${hostName}.\n${roster}\nSpeak in first person. React to the last point with a concrete proposal or objection. Never invent facts, test results, or earlier remarks. Avoid repeating suggestions. No speaker labels or narration.`
+      if(model.startsWith('mlx-community/'))stop=seats.filter((_,j)=>j!==index).map(s=>s.name+':')
+      const record=history.slice(-20).map(m=>[m.speaker,m.text])
+      messages[1].content=`Meeting record: ${JSON.stringify(record)}\nYou are ${name}, ${role}. Speak only your own line. One short sentence, 8 to 12 words.`
+    }
     const response=await fetch(base.replace(/\/+$/,'')+'/chat/completions',{
       method:'POST',redirect:'error',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(120000)]),
       headers:{'Content-Type':'application/json',...(key?{Authorization:'Bearer '+key}:{})},
-      body:JSON.stringify({model,messages,stream:false})
+      body:JSON.stringify({model,messages,stop,stream:false})
     })
     if(!response.ok)return send(502,{error:'Endpoint returned HTTP '+response.status+'. Check server settings.'})
     const result=await response.json()

@@ -50,7 +50,9 @@ const caption=document.createElement('div')
 caption.id='caption'
 caption.hidden=true
 $('cast').append(caption)
+const stage=createStage()
 function motionSettings(){
+  stage.enable(moving)
   $('movement').textContent=moving?'Motion on':'Motion off'
   $('cameraInfo').textContent=canRender?'Speech + motion sends agent turns to the configured video renderer.':'Play demo for lip sync. Live turns use browser speech.'
   for(const v of listeners){
@@ -61,12 +63,14 @@ function motionSettings(){
 }
 $('movement').onclick=()=>{moving=!moving;motionSettings()}
 motionSettings()
-let lastVideo
+let lastVideo,invitedAt,warming
 async function videoFor(text,index,signal){
-  if(lastVideo?.index===index&&lastVideo.text===text)return lastVideo.blob
+  if(lastVideo?.index===index&&lastVideo.text===text&&!lastVideo.blob.failed)return lastVideo.blob
   if(!moving||!canRender||index<0||!voice)return null
   try{
-    const r=await fetch('/motion',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({index,text}),signal})
+    const requested=performance.now()
+    const r=await requestMotion({index,text},signal)
+    if(r.ok&&r.headers.get('Content-Type')==='application/x-boardroom')return receive(r,requested)
     if(r.ok)return await r.blob()
   }catch{}
   return null
@@ -83,6 +87,7 @@ async function showClip(src,i,text,signal){
       player.onended=resolve
       player.onerror=reject
       player.onplaying=()=>{
+        stage.begin(i,screening?positions.demos[i]:null,player.duration,text)
         player.classList.add('visible')
         caption.hidden=false
       }
@@ -90,6 +95,7 @@ async function showClip(src,i,text,signal){
       player.play().catch(reject)
     })
   }finally{
+    stage.end()
     player.pause()
     player.onended=player.onerror=player.onplaying=null
     player.classList.remove('visible')
@@ -104,9 +110,16 @@ async function deliver(text,i,signal,clip){
     render()
     const blob=await clip
     if(signal.aborted)return
+    if(blob?.parts){
+      try{
+        await playStream(blob,i,text,signal)
+        if(!signal.aborted&&!blob.failed)lastVideo={index:i,text,blob}
+        return
+      }catch{if(signal.aborted)return}
+    }
     preparing=false
     render()
-    if(blob){
+    if(blob instanceof Blob){
       lastVideo={index:i,text,blob}
       const url=URL.createObjectURL(blob)
       try{return await showClip(url,i,text,signal)}
@@ -119,6 +132,7 @@ async function deliver(text,i,signal,clip){
 $('demo').onclick=async()=>{
   if(session)return
   const current=session=new AbortController()
+  $('timing').textContent=''
   screening=true
   $('notice').textContent=''
   try{
@@ -210,6 +224,8 @@ function speak(text,i,signal){
 }
 async function playback(text,i){
   if(session||ended||!speech)return
+  invitedAt=0
+  unlock()
   const current=session=new AbortController()
   $('notice').textContent=''
   active=i
@@ -226,7 +242,7 @@ async function requestTurn(index,signal){
   const history=turns.slice(-20).map(({speaker,seat,text})=>({speaker,seat,text:text.slice(0,3000)}))
   try{
     const response=await fetch('/turn',{method:'POST',headers:{'Content-Type':'application/json'},
-      signal,body:JSON.stringify({...room,index,history})})
+      signal,body:JSON.stringify({...room,index,history,spoken:voice})})
     return {response,data:await response.json()}
   }catch{return {response:{ok:false},data:{error:'Could not reach the local server.'}}}
 }
@@ -239,6 +255,9 @@ async function run(order,typed){
   try{
     for(const [position,i] of order.entries()){
       if(signal.aborted)return
+      if(voice&&moving&&streaming)unlock()
+      invitedAt=typed?0:performance.now()
+      $('timing').textContent=''
       active=i
       reading=false
       render()
@@ -297,6 +316,20 @@ $('round').onclick=()=>run([0,1,2,3])
 $('stop').onclick=interrupt
 $('voice').onclick=()=>{
   voice=!voice
+  if(voice&&moving&&streaming){
+    unlock()
+    if(!warming){
+      const start=performance.now()
+      $('timing').textContent='Waking renderer…'
+      $('timing').title=''
+      warming=requestMotion({warm:true}).then(r=>{
+        if($('timing').textContent==='Waking renderer…'){
+          $('timing').textContent=r.ok?'Ready in '+((performance.now()-start)/1000).toFixed(1)+' s':'Warm-up failed'
+        }
+      }).catch(()=>{}).finally(()=>{warming=null})
+    }
+  }
+  if(!voice)$('timing').textContent=''
   if(!voice&&reading)interrupt()
   if(voice&&!session)playback('Speech is on.',-1)
   render()
@@ -345,6 +378,7 @@ $('settings').onsubmit=e=>{
     return
   }
   interrupt()
+  $('timing').textContent=''
   if(creating){
     lastVideo=null
     turns=[]
@@ -360,7 +394,8 @@ $('settings').onsubmit=e=>{
 }
 async function providers(initial=false){
   const data=await fetch('/status').then(r=>r.json())
-  canRender=!!data.motion
+  streaming=!!(data.stream&&window.MediaSource?.isTypeSupported(codec)&&window.AudioContext&&window.TextDecoderStream)
+  canRender=streaming||!!data.motion
   motionSettings()
   const list=data.models||[]
   $('opt').disabled=!data.configured

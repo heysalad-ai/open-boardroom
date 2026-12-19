@@ -6,13 +6,15 @@ Bring four agents to one table. Give each a name and a role, ask a question as h
 
 ![Four seats at one table in Open Boardroom](public/room.webp)
 
-Choose **Play demo** to hear four real, recorded Qwen replies about food waste. Each speaker has a separate lip-synced video. The other three listen with subtle looping head and eye movement. The table, hands and bodies remain still. The demo is separate from your transcript. **Interrupt** stops it. **Motion** controls the animated faces.
+Choose **Play demo** to hear four real, recorded Qwen replies about food waste. The camera stays on all four seats. Each turn combines a recorded voice and lip track with a group take. The gestures are pre-rendered and may repeat. The demo is separate from your transcript. **Interrupt** stops it. **Motion** controls the animation.
 
 ### Live animation
 
 The standalone download includes the listening clips and recorded conversation. For new responses, the default is browser speech. To enable video for new turns, configure a trusted renderer on the server machine and enable both speech and motion. This repository does not include the private HeySalad GPU service or credentials.
 
-Set BOARDROOM_RENDERER to the absolute path of an executable. It receives a zero-based seat number as its sole argument and the utterance on standard input. Return a fast-start H.264/AAC MP4 on standard output with the portrait and speech on the same clock. Use a square crop of public/room.webp at x = seat × 384, y = 70, width and height = 384. Preserve camera framing. The server allows two parallel renders, 550 characters per turn, 24 MB per clip and 90 seconds. Failures fall back to browser speech. Replay retains the last playable clip in memory.
+For low-latency playback, set `BOARDROOM_STREAM` to a persistent adapter. With browser support for Media Source Extensions, playback can start on the first fragment. The original WAV and 25 fps portrait video share a clock. The adapter supplies the mouth coordinates used to place the speech on the moving face. [Read about the reference videos, adapter protocol and timing tests](MOTION.md).
+
+For a complete portrait clip instead, set BOARDROOM_RENDERER to the absolute path of an executable. It receives a zero-based seat number as its sole argument and the utterance on standard input. Return a fast-start H.264/AAC MP4 on standard output with the portrait and speech on the same clock. Use a square crop of public/room.webp at x = seat × 384, y = 70, width and height = 384. Preserve camera framing. The server allows two parallel renders, 550 characters per turn, 24 MB per clip and 90 seconds. Failures fall back to browser speech. Replay retains the last playable clip in memory.
 
 A remote renderer may receive speech or text and portrait data and incur charges, even if the language model runs locally. Use only with data you are authorized to share. Turn motion off before starting a round to bypass the renderer.
 
